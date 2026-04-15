@@ -1,0 +1,56 @@
+# Simple Web Application Example
+# Deploy a basic nginx web server with ingress
+
+app:
+  name: simple-web-app
+  image:
+    repository: nginx
+    tag: "1.21"
+
+workload:
+  type: deployment
+  replicas: 2
+  podTemplate:
+    containers:
+      - name: main
+        ports:
+          - name: http
+            containerPort: 80
+            protocol: TCP
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+
+networking:
+  service:
+    enabled: true
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 80
+        targetPort: http
+  
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: simple-web-app.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              port: 80
+
+security:
+  serviceAccount:
+    create: true
+  rbac:
+    create: true
+    rules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["get", "list"]

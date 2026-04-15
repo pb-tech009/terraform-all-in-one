@@ -1,0 +1,180 @@
+# Stateful Database Example
+# PostgreSQL database with persistence and high availability
+
+app:
+  name: postgres-db
+  image:
+    repository: postgres
+    tag: "13"
+
+workload:
+  type: statefulset
+  replicas: 1
+  
+  podTemplate:
+    containers:
+      - name: main
+        ports:
+          - name: postgres
+            containerPort: 5432
+            protocol: TCP
+        
+        env:
+          - name: POSTGRES_DB
+            value: "myapp"
+          - name: POSTGRES_USER
+            valueFrom:
+              secretKeyRef:
+                name: postgres-credentials
+                key: username
+          - name: POSTGRES_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: postgres-credentials
+                key: password
+          - name: PGDATA
+            value: "/var/lib/postgresql/data/pgdata"
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2
+            memory: 4Gi
+        
+        livenessProbe:
+          enabled: true
+          exec:
+            command:
+              - /bin/sh
+              - -c
+              - exec pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" -h 127.0.0.1 -p 5432
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6
+        
+        readinessProbe:
+          enabled: true
+          exec:
+            command:
+              - /bin/sh
+              - -c
+              - exec pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" -h 127.0.0.1 -p 5432
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 6
+        
+        volumeMounts:
+          - name: data
+            mountPath: /var/lib/postgresql/data
+
+networking:
+  service:
+    enabled: true
+    type: ClusterIP
+    ports:
+      - name: postgres
+        port: 5432
+        targetPort: postgres
+
+storage:
+  persistence:
+    enabled: true
+    storageClass: gp3
+    accessModes:
+      - ReadWriteOnce
+    size: 100Gi
+    annotations:
+      volume.beta.kubernetes.io/storage-class: gp3
+  
+  configMaps:
+    - name: postgres-config
+      data:
+        postgresql.conf: |
+          # PostgreSQL configuration
+          max_connections = 100
+          shared_buffers = 256MB
+          effective_cache_size = 1GB
+          maintenance_work_mem = 64MB
+          checkpoint_completion_target = 0.9
+          wal_buffers = 16MB
+          default_statistics_target = 100
+          random_page_cost = 1.1
+          effective_io_concurrency = 200
+          work_mem = 4MB
+          min_wal_size = 1GB
+          max_wal_size = 4GB
+  
+  secrets:
+    - name: postgres-credentials
+      type: Opaque
+      data:
+        username: cG9zdGdyZXM=  # postgres (base64)
+        password: c3VwZXJzZWNyZXRwYXNzd29yZA==  # supersecretpassword (base64)
+
+security:
+  serviceAccount:
+    create: true
+  
+  rbac:
+    create: true
+    rules:
+      - apiGroups: [""]
+        resources: ["pods"]
+        verbs: ["get", "list"]
+  
+  podSecurityContext:
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: false  # PostgreSQL needs to write to filesystem
+    runAsNonRoot: true
+    runAsUser: 999
+
+monitoring:
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+      path: /metrics
+      port: metrics
+  
+  logging:
+    enabled: true
+    level: info
+
+# No HPA for StatefulSet - use VPA instead
+autoscaling:
+  hpa:
+    enabled: false
+  
+  vpa:
+    enabled: true
+    updateMode: Auto
+    resourcePolicy:
+      containerPolicies:
+        - containerName: main
+          mode: Auto
+          minAllowed:
+            cpu: 500m
+            memory: 1Gi
+          maxAllowed:
+            cpu: 4
+            memory: 8Gi
+
+advanced:
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1

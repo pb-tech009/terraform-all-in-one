@@ -1,0 +1,103 @@
+{{- if eq .Values.workload.type "statefulset" }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "k8s-master-tool.fullname" . }}-headless
+  {{- if not .Values.autoscaling.hpa.enabled }}
+  replicas: {{ .Values.workload.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "k8s-master-tool.selectorLabels" . | nindent 6 }}
+  {{- if .Values.workload.strategy }}
+  updateStrategy:
+    type: {{ .Values.workload.strategy.type | default "RollingUpdate" }}
+    {{- if and (eq .Values.workload.strategy.type "RollingUpdate") .Values.workload.strategy.rollingUpdate }}
+    rollingUpdate:
+      {{- if .Values.workload.strategy.rollingUpdate.partition }}
+      partition: {{ .Values.workload.strategy.rollingUpdate.partition }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "k8s-master-tool.selectorLabels" . | nindent 8 }}
+        {{- with .Values.workload.podTemplate.labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.workload.podTemplate.annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "k8s-master-tool.serviceAccountName" . }}
+      {{- if include "k8s-master-tool.priorityClassName" . }}
+      priorityClassName: {{ include "k8s-master-tool.priorityClassName" . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.workload.podTemplate.terminationGracePeriodSeconds | default 30 }}
+      {{- include "k8s-master-tool.podSecurityContext" . | nindent 6 }}
+      {{- include "k8s-master-tool.nodeSelector" . | nindent 6 }}
+      {{- include "k8s-master-tool.tolerations" . | nindent 6 }}
+      {{- include "k8s-master-tool.affinity" . | nindent 6 }}
+      {{- include "k8s-master-tool.hostAliases" . | nindent 6 }}
+      {{- if .Values.workload.podTemplate.initContainers }}
+      initContainers:
+        {{- toYaml .Values.workload.podTemplate.initContainers | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- range $index, $container := .Values.workload.podTemplate.containers }}
+        - name: {{ $container.name }}
+          image: {{ if $container.image }}{{ $container.image }}{{ else }}{{ include "k8s-master-tool.image" $ }}{{ end }}
+          imagePullPolicy: {{ $container.imagePullPolicy | default $.Values.app.image.pullPolicy | default "IfNotPresent" }}
+          {{- if $container.ports }}
+          ports:
+            {{- range $container.ports }}
+            - name: {{ .name }}
+              containerPort: {{ .containerPort }}
+              protocol: {{ .protocol | default "TCP" }}
+            {{- end }}
+          {{- end }}
+          {{- include "k8s-master-tool.command" $container | nindent 10 }}
+          {{- include "k8s-master-tool.lifecycle" $container | nindent 10 }}
+          {{- include "k8s-master-tool.env" $container | nindent 10 }}
+          {{- include "k8s-master-tool.resources" $container | nindent 10 }}
+          {{- include "k8s-master-tool.livenessProbe" $container | nindent 10 }}
+          {{- include "k8s-master-tool.readinessProbe" $container | nindent 10 }}
+          {{- include "k8s-master-tool.startupProbe" $container | nindent 10 }}
+          {{- include "k8s-master-tool.securityContext" $container | nindent 10 }}
+          {{- if $container.volumeMounts }}
+          volumeMounts:
+            {{- toYaml $container.volumeMounts | nindent 12 }}
+          {{- end }}
+        {{- end }}
+        {{- if .Values.workload.podTemplate.additionalContainers }}
+        {{- toYaml .Values.workload.podTemplate.additionalContainers | nindent 8 }}
+        {{- end }}
+  {{- if .Values.storage.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        {{- with .Values.storage.persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes:
+          {{- range .Values.storage.persistence.accessModes }}
+          - {{ . | quote }}
+          {{- end }}
+        storageClassName: {{ include "k8s-master-tool.storageClass" . }}
+        resources:
+          requests:
+            storage: {{ .Values.storage.persistence.size | quote }}
+  {{- end }}
+{{- end }}

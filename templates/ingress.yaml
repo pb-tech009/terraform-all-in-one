@@ -1,0 +1,39 @@
+{{- if .Values.networking.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+  {{- with .Values.networking.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.networking.ingress.className }}
+  ingressClassName: {{ .Values.networking.ingress.className }}
+  {{- end }}
+  {{- if .Values.networking.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        {{- range .Values.networking.ingress.tls.hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .Values.networking.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    {{- range .Values.networking.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ if .service.name }}{{ .service.name }}{{ else }}{{ include "k8s-master-tool.fullname" $ }}{{ end }}
+                port:
+                  number: {{ .service.port }}
+          {{- end }}
+    {{- end }}
+{{- end }}

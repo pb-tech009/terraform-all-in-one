@@ -1,0 +1,11 @@
+{{- if .Values.advanced.priorityClass.enabled }}
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ .Values.advanced.priorityClass.name | default (include "k8s-master-tool.fullname" .) }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+value: {{ .Values.advanced.priorityClass.value | default 1000000 }}
+globalDefault: {{ .Values.advanced.priorityClass.globalDefault | default false }}
+description: {{ .Values.advanced.priorityClass.description | default "Priority class for critical workloads" | quote }}
+{{- end }}

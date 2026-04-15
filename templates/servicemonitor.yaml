@@ -1,0 +1,31 @@
+{{- if and .Values.monitoring.prometheus.enabled .Values.monitoring.prometheus.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheus.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.monitoring.prometheus.serviceMonitor.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "k8s-master-tool.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: {{ .Values.monitoring.prometheus.serviceMonitor.port }}
+      path: {{ .Values.monitoring.prometheus.serviceMonitor.path }}
+      interval: {{ .Values.monitoring.prometheus.serviceMonitor.interval }}
+      scrapeTimeout: {{ .Values.monitoring.prometheus.serviceMonitor.scrapeTimeout }}
+      {{- if .Values.monitoring.prometheus.serviceMonitor.scheme }}
+      scheme: {{ .Values.monitoring.prometheus.serviceMonitor.scheme }}
+      {{- end }}
+      {{- if .Values.monitoring.prometheus.serviceMonitor.tlsConfig }}
+      tlsConfig:
+        {{- toYaml .Values.monitoring.prometheus.serviceMonitor.tlsConfig | nindent 8 }}
+      {{- end }}
+{{- end }}

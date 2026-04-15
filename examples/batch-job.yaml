@@ -1,0 +1,156 @@
+# Batch Processing Job Example
+# Data processing job with parallel execution
+
+app:
+  name: data-processor
+  image:
+    repository: my-company/data-processor
+    tag: "latest"
+
+workload:
+  type: job
+  
+  job:
+    completions: 10
+    parallelism: 3
+    backoffLimit: 3
+    activeDeadlineSeconds: 3600  # 1 hour timeout
+    ttlSecondsAfterFinished: 86400  # Clean up after 24 hours
+  
+  podTemplate:
+    containers:
+      - name: main
+        env:
+          - name: BATCH_SIZE
+            value: "1000"
+          - name: INPUT_PATH
+            value: "/data/input"
+          - name: OUTPUT_PATH
+            value: "/data/output"
+          - name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: database-credentials
+                key: url
+        
+        resources:
+          requests:
+            cpu: 2
+            memory: 4Gi
+          limits:
+            cpu: 4
+            memory: 8Gi
+        
+        volumeMounts:
+          - name: data-volume
+            mountPath: /data
+          - name: temp-volume
+            mountPath: /tmp
+    
+    volumes:
+      - name: data-volume
+        persistentVolumeClaim:
+          claimName: data-processing-pvc
+      - name: temp-volume
+        emptyDir:
+          sizeLimit: 10Gi
+
+storage:
+  persistence:
+    enabled: true
+    storageClass: gp3
+    accessModes:
+      - ReadWriteMany  # Multiple pods need access
+    size: 500Gi
+  
+  configMaps:
+    - name: processing-config
+      data:
+        config.yaml: |
+          processing:
+            batch_size: 1000
+            timeout: 300
+            retry_attempts: 3
+          output:
+            format: parquet
+            compression: snappy
+  
+  secrets:
+    - name: database-credentials
+      type: Opaque
+      data:
+        url: cG9zdGdyZXNxbDovL3VzZXI6cGFzc0BkYi5leGFtcGxlLmNvbTo1NDMyL2RhdGE=  # base64 encoded
+
+security:
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/data-processor-role
+  
+  rbac:
+    create: true
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "configmaps", "secrets"]
+        verbs: ["get", "list"]
+      - apiGroups: ["batch"]
+        resources: ["jobs"]
+        verbs: ["get", "list", "watch"]
+  
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+  
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1000
+
+monitoring:
+  prometheus:
+    enabled: true
+    prometheusRule:
+      enabled: true
+      rules:
+        - alert: JobFailed
+          expr: kube_job_status_failed > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: Batch job failed
+            description: "Job {{ $labels.job_name }} has failed"
+        - alert: JobRunningTooLong
+          expr: time() - kube_job_status_start_time > 7200  # 2 hours
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Job running too long
+  
+  logging:
+    enabled: true
+    level: info
+    format: json
+
+cloudProvider:
+  aws:
+    spotInstances:
+      enabled: true  # Use spot instances for cost savings
+      nodeSelector:
+        karpenter.sh/capacity-type: spot
+      tolerations:
+        - key: karpenter.sh/capacity-type
+          operator: Equal
+          value: spot
+          effect: NoSchedule
+
+debugging:
+  enabled: true
+  verboseLogging: true

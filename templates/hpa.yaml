@@ -1,0 +1,114 @@
+{{- if and .Values.autoscaling.hpa.enabled (include "k8s-master-tool.supportsHPA" .) }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ include "k8s-master-tool.workloadKind" . }}
+    name: {{ include "k8s-master-tool.fullname" . }}
+  minReplicas: {{ .Values.autoscaling.hpa.minReplicas }}
+  maxReplicas: {{ .Values.autoscaling.hpa.maxReplicas }}
+  metrics:
+    {{- range .Values.autoscaling.hpa.metrics }}
+    - type: {{ .type }}
+      {{- if eq .type "Resource" }}
+      resource:
+        name: {{ .resource.name }}
+        target:
+          type: {{ .resource.target.type }}
+          {{- if .resource.target.averageUtilization }}
+          averageUtilization: {{ .resource.target.averageUtilization }}
+          {{- end }}
+          {{- if .resource.target.averageValue }}
+          averageValue: {{ .resource.target.averageValue }}
+          {{- end }}
+      {{- end }}
+      {{- if eq .type "Pods" }}
+      pods:
+        metric:
+          name: {{ .pods.metric.name }}
+          {{- if .pods.metric.selector }}
+          selector:
+            {{- toYaml .pods.metric.selector | nindent 12 }}
+          {{- end }}
+        target:
+          type: {{ .pods.target.type }}
+          averageValue: {{ .pods.target.averageValue }}
+      {{- end }}
+      {{- if eq .type "Object" }}
+      object:
+        metric:
+          name: {{ .object.metric.name }}
+          {{- if .object.metric.selector }}
+          selector:
+            {{- toYaml .object.metric.selector | nindent 12 }}
+          {{- end }}
+        describedObject:
+          apiVersion: {{ .object.describedObject.apiVersion }}
+          kind: {{ .object.describedObject.kind }}
+          name: {{ .object.describedObject.name }}
+        target:
+          type: {{ .object.target.type }}
+          value: {{ .object.target.value }}
+      {{- end }}
+      {{- if eq .type "External" }}
+      external:
+        metric:
+          name: {{ .external.metric.name }}
+          {{- if .external.metric.selector }}
+          selector:
+            {{- toYaml .external.metric.selector | nindent 12 }}
+          {{- end }}
+        target:
+          type: {{ .external.target.type }}
+          {{- if .external.target.value }}
+          value: {{ .external.target.value }}
+          {{- end }}
+          {{- if .external.target.averageValue }}
+          averageValue: {{ .external.target.averageValue }}
+          {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- range .Values.autoscaling.hpa.customMetrics }}
+    - type: {{ .type }}
+      {{- if .pods }}
+      pods:
+        {{- toYaml .pods | nindent 8 }}
+      {{- end }}
+      {{- if .object }}
+      object:
+        {{- toYaml .object | nindent 8 }}
+      {{- end }}
+      {{- if .external }}
+      external:
+        {{- toYaml .external | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  {{- if .Values.autoscaling.hpa.behavior }}
+  behavior:
+    {{- if .Values.autoscaling.hpa.behavior.scaleDown }}
+    scaleDown:
+      stabilizationWindowSeconds: {{ .Values.autoscaling.hpa.behavior.scaleDown.stabilizationWindowSeconds }}
+      policies:
+        {{- range .Values.autoscaling.hpa.behavior.scaleDown.policies }}
+        - type: {{ .type }}
+          value: {{ .value }}
+          periodSeconds: {{ .periodSeconds }}
+        {{- end }}
+    {{- end }}
+    {{- if .Values.autoscaling.hpa.behavior.scaleUp }}
+    scaleUp:
+      stabilizationWindowSeconds: {{ .Values.autoscaling.hpa.behavior.scaleUp.stabilizationWindowSeconds }}
+      policies:
+        {{- range .Values.autoscaling.hpa.behavior.scaleUp.policies }}
+        - type: {{ .type }}
+          value: {{ .value }}
+          periodSeconds: {{ .periodSeconds }}
+        {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}

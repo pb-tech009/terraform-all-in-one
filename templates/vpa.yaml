@@ -1,0 +1,51 @@
+{{- if and .Values.autoscaling.vpa.enabled (include "k8s-master-tool.supportsHPA" .) }}
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: {{ include "k8s-master-tool.workloadKind" . }}
+    name: {{ include "k8s-master-tool.fullname" . }}
+  updatePolicy:
+    updateMode: {{ .Values.autoscaling.vpa.updateMode }}
+  {{- if or .Values.autoscaling.vpa.resourcePolicy (.Values.workload.podTemplate.containers) }}
+  resourcePolicy:
+    {{- if .Values.autoscaling.vpa.resourcePolicy }}
+    {{- if .Values.autoscaling.vpa.resourcePolicy.containerPolicies }}
+    containerPolicies:
+      {{- range .Values.autoscaling.vpa.resourcePolicy.containerPolicies }}
+      - containerName: {{ .containerName }}
+        mode: {{ .mode }}
+        {{- if .minAllowed }}
+        minAllowed:
+          {{- if .minAllowed.cpu }}
+          cpu: {{ .minAllowed.cpu }}
+          {{- end }}
+          {{- if .minAllowed.memory }}
+          memory: {{ .minAllowed.memory }}
+          {{- end }}
+        {{- end }}
+        {{- if .maxAllowed }}
+        maxAllowed:
+          {{- if .maxAllowed.cpu }}
+          cpu: {{ .maxAllowed.cpu }}
+          {{- end }}
+          {{- if .maxAllowed.memory }}
+          memory: {{ .maxAllowed.memory }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+    {{- else }}
+    containerPolicies:
+      {{- range .Values.workload.podTemplate.containers }}
+      - containerName: {{ .name }}
+        mode: Auto
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}

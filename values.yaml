@@ -1,0 +1,612 @@
+# Kubernetes Master Helm Tool - Comprehensive Configuration
+# This values.yaml covers ALL Kubernetes concepts for plug-and-play deployments
+
+# =============================================================================
+# GLOBAL CONFIGURATION
+# =============================================================================
+global:
+  # Environment settings
+  environment: production  # development, staging, production
+  
+  # Cloud provider configuration
+  cloudProvider: aws  # aws, azure, gcp, on-premise
+  region: us-west-2
+  clusterName: my-cluster
+  
+  # Image pull settings
+  imagePullSecrets: []
+  imageRegistry: ""
+  
+  # Common labels applied to all resources
+  commonLabels: {}
+  commonAnnotations: {}
+
+# =============================================================================
+# APPLICATION CONFIGURATION
+# =============================================================================
+app:
+  # Basic application settings
+  name: my-application
+  version: "1.0.0"
+  
+  # Container image configuration
+  image:
+    repository: nginx
+    tag: "1.21"
+    pullPolicy: IfNotPresent
+  
+  # Application metadata
+  labels:
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: my-system
+  
+  annotations: {}
+
+# =============================================================================
+# WORKLOAD CONFIGURATION - All Kubernetes Workload Types
+# =============================================================================
+workload:
+  # Workload type selection
+  type: deployment  # deployment, statefulset, daemonset, job, cronjob
+  
+  # Replica configuration (for scalable workloads)
+  replicas: 3
+  
+  # Priority Class
+  priorityClassName: ""
+  
+  # Update strategy
+  strategy:
+    type: RollingUpdate  # RollingUpdate, Recreate, OnDelete
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+      partition: 0
+  
+  # Pod template configuration
+  podTemplate:
+    # Pod metadata
+    labels: {}
+    annotations: {}
+    
+    # Container configuration
+    containers:
+      - name: main
+        image: ""  # Uses app.image if empty
+        ports:
+          - name: http
+            containerPort: 80
+            protocol: TCP
+        
+        # Environment variables
+        env: []
+        envFrom: []
+        
+        # Resource requirements
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        
+        # Health probes
+        livenessProbe:
+          enabled: true
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        
+        readinessProbe:
+          enabled: true
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        
+        startupProbe:
+          enabled: false
+          httpGet:
+            path: /startup
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
+        
+        # Volume mounts
+        volumeMounts: []
+    
+    # Additional containers (sidecars)
+    additionalContainers: []
+    
+    # Init containers
+    initContainers: []
+    
+    # Volumes
+    volumes: []
+
+    # Node Selection & Scheduling
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    
+    # Pod Lifecycle
+    terminationGracePeriodSeconds: 30
+  
+  # Job-specific configuration
+  job:
+    completions: 1
+    parallelism: 1
+    backoffLimit: 6
+    activeDeadlineSeconds: 3600
+    ttlSecondsAfterFinished: 86400
+  
+  # CronJob-specific configuration
+  cronjob:
+    schedule: "0 2 * * *"
+    concurrencyPolicy: Allow  # Allow, Forbid, Replace
+    successfulJobsHistoryLimit: 3
+    failedJobsHistoryLimit: 1
+    startingDeadlineSeconds: 300
+
+# =============================================================================
+# NETWORKING CONFIGURATION - Services, Ingress, Network Policies
+# =============================================================================
+networking:
+  # Service configuration
+  service:
+    enabled: true
+    type: ClusterIP  # ClusterIP, NodePort, LoadBalancer, ExternalName
+    
+    # Port configuration
+    ports:
+      - name: http
+        port: 80
+        targetPort: http
+        protocol: TCP
+    
+    # NodePort specific (when type: NodePort)
+    nodePort: null
+    
+    # LoadBalancer specific
+    loadBalancerIP: ""
+    loadBalancerSourceRanges: []
+    
+    # Service annotations (cloud provider specific)
+    annotations: {}
+    
+    # Session affinity
+    sessionAffinity: None  # None, ClientIP
+  
+  # Ingress configuration
+  ingress:
+    enabled: false
+    className: nginx  # nginx, traefik, alb, etc.
+    
+    # Ingress annotations
+    annotations:
+      nginx.ingress.kubernetes.io/rewrite-target: /
+    
+    # Host configuration
+    hosts:
+      - host: my-app.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              name: ""  # Uses service name if empty
+              port: 80
+    
+    # TLS configuration
+    tls:
+      enabled: false
+      secretName: my-app-tls
+      hosts:
+        - my-app.example.com
+  
+  # Network Policy configuration
+  networkPolicy:
+    enabled: false
+    policyTypes:
+      - Ingress
+      - Egress
+    
+    # Ingress rules
+    ingress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: allowed-app
+        ports:
+          - port: 80
+            protocol: TCP
+    
+    # Egress rules
+    egress:
+      - to: []
+        ports:
+          - port: 53
+            protocol: UDP
+          - port: 53
+            protocol: TCP
+
+# =============================================================================
+# STORAGE CONFIGURATION - PVCs, ConfigMaps, Secrets
+# =============================================================================
+storage:
+  # Persistent Volume Claims
+  persistence:
+    enabled: false
+    storageClass: ""  # Uses default if empty
+    accessModes:
+      - ReadWriteOnce
+    size: 10Gi
+    annotations: {}
+    
+    # Multiple PVCs
+    additionalPVCs: []
+  
+  # ConfigMaps
+  configMaps:
+    - name: app-config
+      data:
+        app.properties: |
+          server.port=8080
+          logging.level=INFO
+        config.yaml: |
+          database:
+            host: localhost
+            port: 5432
+  
+  # Secrets (with base64 encoding)
+  secrets:
+    - name: app-secrets
+      type: Opaque
+      data:
+        username: YWRtaW4=  # admin (base64)
+        password: cGFzc3dvcmQ=  # password (base64)
+    
+    # TLS secrets
+    - name: tls-secret
+      type: kubernetes.io/tls
+      data:
+        tls.crt: ""  # Base64 encoded certificate
+        tls.key: ""  # Base64 encoded private key
+  
+  # Storage classes (for cloud providers)
+  storageClasses:
+    aws:
+      gp2: gp2
+      gp3: gp3
+      io1: io1
+    azure:
+      standard: default
+      premium: managed-premium
+    gcp:
+      standard: standard
+      ssd: standard-rwo
+
+# =============================================================================
+# SECURITY CONFIGURATION - RBAC, ServiceAccounts, Pod Security
+# =============================================================================
+security:
+  # Service Account
+  serviceAccount:
+    create: true
+    name: ""  # Uses app name if empty
+    annotations: {}
+    automountServiceAccountToken: true
+  
+  # RBAC Configuration
+  rbac:
+    create: true
+    
+    # Role rules
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "services"]
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["apps"]
+        resources: ["deployments"]
+        verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  
+  # Pod Security Context
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+    seccompProfile:
+      type: RuntimeDefault
+  
+  # Container Security Context
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1000
+  
+  # Pod Security Standards
+  podSecurityStandards:
+    enforce: restricted  # privileged, baseline, restricted
+    audit: restricted
+    warn: restricted
+  
+  # Network Security
+  networkSecurity:
+    denyAll: false  # Creates deny-all network policy
+    allowDNS: true  # Allows DNS resolution
+
+# =============================================================================
+# AUTOSCALING CONFIGURATION - HPA, VPA
+# =============================================================================
+autoscaling:
+  # Horizontal Pod Autoscaler
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    
+    # Metrics configuration
+    metrics:
+      - type: Resource
+        resource:
+          name: cpu
+          target:
+            type: Utilization
+            averageUtilization: 70
+      - type: Resource
+        resource:
+          name: memory
+          target:
+            type: Utilization
+            averageUtilization: 80
+    
+    # Custom metrics
+    customMetrics: []
+    
+    # Behavior configuration
+    behavior:
+      scaleDown:
+        stabilizationWindowSeconds: 300
+        policies:
+          - type: Percent
+            value: 10
+            periodSeconds: 60
+      scaleUp:
+        stabilizationWindowSeconds: 0
+        policies:
+          - type: Percent
+            value: 100
+            periodSeconds: 15
+  
+  # Vertical Pod Autoscaler
+  vpa:
+    enabled: false
+    updateMode: Auto  # Off, Initial, Recreation, Auto
+    
+    # Resource policy
+    resourcePolicy:
+      containerPolicies:
+        - containerName: main
+          mode: Auto
+          minAllowed:
+            cpu: 100m
+            memory: 128Mi
+          maxAllowed:
+            cpu: 2
+            memory: 2Gi
+
+# =============================================================================
+# MONITORING CONFIGURATION - Prometheus, Grafana, Logging
+# =============================================================================
+monitoring:
+  # Prometheus integration
+  prometheus:
+    enabled: false
+    
+    # ServiceMonitor configuration
+    serviceMonitor:
+      enabled: false
+      interval: 30s
+      scrapeTimeout: 10s
+      path: /metrics
+      port: metrics
+      labels: {}
+      annotations: {}
+    
+    # PrometheusRule configuration
+    prometheusRule:
+      enabled: false
+      rules:
+        - alert: HighCPUUsage
+          expr: cpu_usage > 80
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: High CPU usage detected
+  
+  # Grafana integration
+  grafana:
+    enabled: false
+    
+    # Dashboard configuration
+    dashboards:
+      - name: kubernetes-overview
+        enabled: true
+      - name: application-metrics
+        enabled: true
+  
+  # Logging configuration
+  logging:
+    enabled: true
+    level: info  # debug, info, warn, error
+    format: json  # json, text
+    
+    # Log aggregation
+    aggregation:
+      enabled: false
+      fluentd:
+        enabled: false
+      logstash:
+        enabled: false
+  
+  # Distributed tracing
+  tracing:
+    enabled: false
+    jaeger:
+      enabled: false
+      endpoint: http://jaeger-collector:14268/api/traces
+      samplingRate: 0.1
+
+# =============================================================================
+# CLOUD PROVIDER SPECIFIC CONFIGURATION
+# =============================================================================
+cloudProvider:
+  # AWS EKS Configuration
+  aws:
+    # Load Balancer Controller
+    loadBalancerController:
+      enabled: false
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-type: nlb
+    
+    # EBS CSI Driver
+    ebsCSI:
+      enabled: false
+      storageClass: gp3
+    
+    # IAM Roles for Service Accounts (IRSA)
+    irsa:
+      enabled: false
+      roleArn: ""
+    
+    # Spot instances
+    spotInstances:
+      enabled: false
+      nodeSelector:
+        karpenter.sh/capacity-type: spot
+      tolerations:
+        - key: karpenter.sh/capacity-type
+          operator: Equal
+          value: spot
+          effect: NoSchedule
+  
+  # Azure AKS Configuration
+  azure:
+    # Azure Load Balancer
+    loadBalancer:
+      enabled: false
+      annotations:
+        service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+    
+    # Azure Disk CSI
+    diskCSI:
+      enabled: false
+      storageClass: managed-premium
+    
+    # Azure AD Workload Identity
+    workloadIdentity:
+      enabled: false
+      clientId: ""
+  
+  # Google GKE Configuration
+  gcp:
+    # GKE Load Balancer
+    loadBalancer:
+      enabled: false
+      annotations:
+        cloud.google.com/load-balancer-type: Internal
+    
+    # Persistent Disk CSI
+    pdCSI:
+      enabled: false
+      storageClass: standard-rwo
+    
+    # Workload Identity
+    workloadIdentity:
+      enabled: false
+      serviceAccount: ""
+
+# =============================================================================
+# DEBUGGING AND TROUBLESHOOTING
+# =============================================================================
+debugging:
+  # Debug mode
+  enabled: false
+  
+  # Verbose logging
+  verboseLogging: false
+  
+  # Debug containers
+  debugContainers:
+    enabled: false
+    image: busybox:1.35
+  
+  # Resource analysis
+  resourceAnalysis:
+    enabled: false
+  
+  # Performance profiling
+  profiling:
+    enabled: false
+    port: 6060
+
+# =============================================================================
+# ADVANCED FEATURES
+# =============================================================================
+advanced:
+  # Custom Resource Definitions
+  crds:
+    enabled: false
+  
+  # Operators
+  operators:
+    enabled: false
+  
+  # Service Mesh (Istio)
+  serviceMesh:
+    enabled: false
+    istio:
+      enabled: false
+      sidecarInjection: false
+  
+  # Pod Disruption Budget
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+    maxUnavailable: ""
+  
+  # Priority Classes
+  priorityClass:
+    enabled: false
+    name: high-priority
+    value: 1000
+    globalDefault: false
+    description: "High priority class for critical workloads"
+
+# =============================================================================
+# TESTING AND VALIDATION
+# =============================================================================
+testing:
+  # Helm test pods
+  enabled: false
+  
+  # Test configurations
+  tests:
+    - name: connectivity-test
+      image: busybox:1.35
+      command: ["wget", "--spider", "http://{{ include \"k8s-master-tool.fullname\" . }}"]

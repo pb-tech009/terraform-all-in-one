@@ -1,0 +1,313 @@
+# Enterprise Microservice Example
+# Full-featured microservice with all enterprise capabilities
+
+global:
+  environment: production
+  cloudProvider: aws
+  region: us-west-2
+
+app:
+  name: user-service
+  version: "2.1.0"
+  image:
+    repository: my-company/user-service
+    tag: "v2.1.0"
+    pullPolicy: IfNotPresent
+
+workload:
+  type: deployment
+  replicas: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 2
+  
+  podTemplate:
+    containers:
+      - name: main
+        ports:
+          - name: http
+            containerPort: 8080
+          - name: metrics
+            containerPort: 9090
+        
+        env:
+          - name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: database-credentials
+                key: url
+          - name: REDIS_URL
+            valueFrom:
+              configMapKeyRef:
+                name: redis-config
+                key: url
+        
+        resources:
+          requests:
+            cpu: 500m
+            memory: 1Gi
+          limits:
+            cpu: 2
+            memory: 4Gi
+        
+        livenessProbe:
+          enabled: true
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        
+        readinessProbe:
+          enabled: true
+          httpGet:
+            path: /ready
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 5
+
+networking:
+  service:
+    enabled: true
+    type: ClusterIP
+    ports:
+      - name: http
+        port: 80
+        targetPort: http
+      - name: metrics
+        port: 9090
+        targetPort: metrics
+  
+  ingress:
+    enabled: true
+    className: alb
+    annotations:
+      kubernetes.io/ingress.class: alb
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/target-type: ip
+    hosts:
+      - host: api.mycompany.com
+        paths:
+          - path: /users
+            pathType: Prefix
+            service:
+              port: 80
+    tls:
+      enabled: true
+      secretName: api-tls-cert
+      hosts:
+        - api.mycompany.com
+  
+  networkPolicy:
+    enabled: true
+    policyTypes:
+      - Ingress
+      - Egress
+    ingress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: api-gateway
+        ports:
+          - port: 8080
+            protocol: TCP
+    egress:
+      - to:
+          - podSelector:
+              matchLabels:
+                app.kubernetes.io/name: database
+        ports:
+          - port: 5432
+            protocol: TCP
+
+storage:
+  configMaps:
+    - name: redis-config
+      data:
+        url: "redis://redis-service:6379"
+        timeout: "5s"
+    - name: app-config
+      data:
+        application.yaml: |
+          server:
+            port: 8080
+          logging:
+            level: INFO
+          metrics:
+            enabled: true
+            port: 9090
+  
+  secrets:
+    - name: database-credentials
+      type: Opaque
+      data:
+        url: cG9zdGdyZXNxbDovL3VzZXI6cGFzc0BkYi5leGFtcGxlLmNvbTo1NDMyL215ZGI=  # base64 encoded
+        username: dXNlcg==  # user
+        password: cGFzcw==  # pass
+
+security:
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/user-service-role
+  
+  rbac:
+    create: true
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "services", "endpoints"]
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["apps"]
+        resources: ["deployments"]
+        verbs: ["get", "list", "watch"]
+  
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+    seccompProfile:
+      type: RuntimeDefault
+  
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1000
+  
+  podSecurityStandards:
+    enforce: restricted
+    audit: restricted
+    warn: restricted
+
+autoscaling:
+  hpa:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 20
+    metrics:
+      - type: Resource
+        resource:
+          name: cpu
+          target:
+            type: Utilization
+            averageUtilization: 70
+      - type: Resource
+        resource:
+          name: memory
+          target:
+            type: Utilization
+            averageUtilization: 80
+    behavior:
+      scaleDown:
+        stabilizationWindowSeconds: 300
+        policies:
+          - type: Percent
+            value: 10
+            periodSeconds: 60
+      scaleUp:
+        stabilizationWindowSeconds: 0
+        policies:
+          - type: Percent
+            value: 100
+            periodSeconds: 15
+  
+  vpa:
+    enabled: true
+    updateMode: Auto
+    resourcePolicy:
+      containerPolicies:
+        - containerName: main
+          mode: Auto
+          minAllowed:
+            cpu: 100m
+            memory: 512Mi
+          maxAllowed:
+            cpu: 4
+            memory: 8Gi
+
+monitoring:
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      interval: 30s
+      scrapeTimeout: 10s
+      path: /metrics
+      port: metrics
+    prometheusRule:
+      enabled: true
+      rules:
+        - alert: HighCPUUsage
+          expr: rate(cpu_usage_seconds_total[5m]) > 0.8
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: High CPU usage detected
+            description: "CPU usage is above 80% for more than 5 minutes"
+        - alert: HighMemoryUsage
+          expr: memory_usage_bytes / memory_limit_bytes > 0.9
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: High memory usage detected
+  
+  grafana:
+    enabled: true
+    dashboards:
+      - name: kubernetes-overview
+        enabled: true
+      - name: application-metrics
+        enabled: true
+  
+  logging:
+    enabled: true
+    level: info
+    format: json
+  
+  tracing:
+    enabled: true
+    jaeger:
+      enabled: true
+      endpoint: http://jaeger-collector:14268/api/traces
+      samplingRate: 0.1
+
+cloudProvider:
+  aws:
+    loadBalancerController:
+      enabled: true
+      annotations:
+        service.beta.kubernetes.io/aws-load-balancer-type: nlb
+        service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    
+    spotInstances:
+      enabled: true
+      nodeSelector:
+        karpenter.sh/capacity-type: spot
+      tolerations:
+        - key: karpenter.sh/capacity-type
+          operator: Equal
+          value: spot
+          effect: NoSchedule
+
+advanced:
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2
+  
+  priorityClass:
+    enabled: true
+    name: high-priority
+    value: 1000
+    description: "High priority class for critical microservices"
+
+debugging:
+  enabled: false
+  verboseLogging: false

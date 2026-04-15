@@ -1,0 +1,27 @@
+{{- if and .Values.monitoring.prometheus.enabled .Values.monitoring.prometheus.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ include "k8s-master-tool.fullname" . }}.rules
+      rules:
+        {{- range .Values.monitoring.prometheus.prometheusRule.rules }}
+        - alert: {{ .alert }}
+          expr: {{ .expr }}
+          {{- if .for }}
+          for: {{ .for }}
+          {{- end }}
+          {{- if .labels }}
+          labels:
+            {{- toYaml .labels | nindent 12 }}
+          {{- end }}
+          {{- if .annotations }}
+          annotations:
+            {{- toYaml .annotations | nindent 12 }}
+          {{- end }}
+        {{- end }}
+{{- end }}

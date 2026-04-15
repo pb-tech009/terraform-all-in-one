@@ -1,0 +1,56 @@
+{{- if .Values.networking.service.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+  {{- include "k8s-master-tool.serviceAnnotations" . | nindent 2 }}
+spec:
+  type: {{ .Values.networking.service.type }}
+  {{- if .Values.networking.service.loadBalancerIP }}
+  loadBalancerIP: {{ .Values.networking.service.loadBalancerIP }}
+  {{- end }}
+  {{- if .Values.networking.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- range .Values.networking.service.loadBalancerSourceRanges }}
+    - {{ . | quote }}
+    {{- end }}
+  {{- end }}
+  {{- if .Values.networking.service.sessionAffinity }}
+  sessionAffinity: {{ .Values.networking.service.sessionAffinity }}
+  {{- end }}
+  ports:
+    {{- range .Values.networking.service.ports }}
+    - port: {{ .port }}
+      targetPort: {{ .targetPort | default .port }}
+      protocol: {{ .protocol | default "TCP" | quote }}
+      name: {{ .name | default (printf "port-%d" (int .port)) | quote }}
+      {{- if and (eq $.Values.networking.service.type "NodePort") .nodePort }}
+      nodePort: {{ .nodePort }}
+      {{- end }}
+    {{- end }}
+  selector:
+    {{- include "k8s-master-tool.selectorLabels" . | nindent 4 }}
+{{- end }}
+---
+{{- if eq .Values.workload.type "statefulset" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}-headless
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+    service-type: headless
+spec:
+  clusterIP: None
+  ports:
+    {{- range .Values.networking.service.ports }}
+    - port: {{ .port }}
+      targetPort: {{ .targetPort | default .port }}
+      protocol: {{ .protocol | default "TCP" | quote }}
+      name: {{ .name | default (printf "port-%d" (int .port)) | quote }}
+    {{- end }}
+  selector:
+    {{- include "k8s-master-tool.selectorLabels" . | nindent 4 }}
+{{- end }}

@@ -1,0 +1,44 @@
+{{- if and .Values.storage.persistence.enabled (ne .Values.workload.type "statefulset") }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}-data
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+  {{- with .Values.storage.persistence.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    {{- range .Values.storage.persistence.accessModes }}
+    - {{ . | quote }}
+    {{- end }}
+  storageClassName: {{ include "k8s-master-tool.storageClass" . }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.persistence.size | quote }}
+{{- end }}
+---
+{{- range .Values.storage.persistence.additionalPVCs }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "k8s-master-tool.fullname" $ }}-{{ .name }}
+  labels:
+    {{- include "k8s-master-tool.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  accessModes:
+    {{- range .accessModes }}
+    - {{ . | quote }}
+    {{- end }}
+  storageClassName: {{ .storageClass | default (include "k8s-master-tool.storageClass" $) }}
+  resources:
+    requests:
+      storage: {{ .size | quote }}
+---
+{{- end }}

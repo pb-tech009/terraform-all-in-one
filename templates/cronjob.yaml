@@ -1,0 +1,77 @@
+{{- if eq .Values.workload.type "cronjob" }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.workload.cronjob.schedule | quote }}
+  concurrencyPolicy: {{ .Values.workload.cronjob.concurrencyPolicy | default "Allow" }}
+  successfulJobsHistoryLimit: {{ .Values.workload.cronjob.successfulJobsHistoryLimit | default 3 }}
+  failedJobsHistoryLimit: {{ .Values.workload.cronjob.failedJobsHistoryLimit | default 1 }}
+  {{- if .Values.workload.cronjob.startingDeadlineSeconds }}
+  startingDeadlineSeconds: {{ .Values.workload.cronjob.startingDeadlineSeconds }}
+  {{- end }}
+  jobTemplate:
+    spec:
+      completions: {{ .Values.workload.job.completions | default 1 }}
+      parallelism: {{ .Values.workload.job.parallelism | default 1 }}
+      backoffLimit: {{ .Values.workload.job.backoffLimit | default 6 }}
+      {{- if .Values.workload.job.activeDeadlineSeconds }}
+      activeDeadlineSeconds: {{ .Values.workload.job.activeDeadlineSeconds }}
+      {{- end }}
+      template:
+        metadata:
+          labels:
+            {{- include "k8s-master-tool.selectorLabels" . | nindent 12 }}
+            {{- with .Values.workload.podTemplate.labels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.workload.podTemplate.annotations }}
+          annotations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        spec:
+          restartPolicy: {{ .Values.workload.job.restartPolicy | default "OnFailure" }}
+          {{- with .Values.global.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          serviceAccountName: {{ include "k8s-master-tool.serviceAccountName" . }}
+          {{- if include "k8s-master-tool.priorityClassName" . }}
+          priorityClassName: {{ include "k8s-master-tool.priorityClassName" . }}
+          {{- end }}
+          terminationGracePeriodSeconds: {{ .Values.workload.podTemplate.terminationGracePeriodSeconds | default 30 }}
+          {{- include "k8s-master-tool.podSecurityContext" . | nindent 10 }}
+          {{- include "k8s-master-tool.nodeSelector" . | nindent 10 }}
+          {{- include "k8s-master-tool.tolerations" . | nindent 10 }}
+          {{- include "k8s-master-tool.affinity" . | nindent 10 }}
+          {{- include "k8s-master-tool.hostAliases" . | nindent 10 }}
+          {{- if .Values.workload.podTemplate.initContainers }}
+          initContainers:
+            {{- toYaml .Values.workload.podTemplate.initContainers | nindent 12 }}
+          {{- end }}
+          containers:
+            {{- range $index, $container := .Values.workload.podTemplate.containers }}
+            - name: {{ $container.name }}
+              image: {{ if $container.image }}{{ $container.image }}{{ else }}{{ include "k8s-master-tool.image" $ }}{{ end }}
+              imagePullPolicy: {{ $container.imagePullPolicy | default $.Values.app.image.pullPolicy | default "IfNotPresent" }}
+              {{- include "k8s-master-tool.command" $container | nindent 14 }}
+              {{- include "k8s-master-tool.lifecycle" $container | nindent 14 }}
+              {{- include "k8s-master-tool.env" $container | nindent 14 }}
+              {{- include "k8s-master-tool.resources" $container | nindent 14 }}
+              {{- include "k8s-master-tool.securityContext" $container | nindent 14 }}
+              {{- if $container.volumeMounts }}
+              volumeMounts:
+                {{- toYaml $container.volumeMounts | nindent 16 }}
+              {{- end }}
+            {{- end }}
+            {{- if .Values.workload.podTemplate.additionalContainers }}
+            {{- toYaml .Values.workload.podTemplate.additionalContainers | nindent 12 }}
+            {{- end }}
+          {{- if .Values.workload.podTemplate.volumes }}
+          volumes:
+            {{- toYaml .Values.workload.podTemplate.volumes | nindent 12 }}
+          {{- end }}
+{{- end }}

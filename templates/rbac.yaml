@@ -1,0 +1,43 @@
+{{- if .Values.security.rbac.create }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+rules:
+  {{- range .Values.security.rbac.rules }}
+  - apiGroups:
+      {{- range .apiGroups }}
+      - {{ . | quote }}
+      {{- end }}
+    resources:
+      {{- range .resources }}
+      - {{ . | quote }}
+      {{- end }}
+    verbs:
+      {{- range .verbs }}
+      - {{ . | quote }}
+      {{- end }}
+    {{- if .resourceNames }}
+    resourceNames:
+      {{- range .resourceNames }}
+      - {{ . | quote }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "k8s-master-tool.serviceAccountName" . }}
+roleRef:
+  kind: Role
+  name: {{ include "k8s-master-tool.fullname" . }}
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}

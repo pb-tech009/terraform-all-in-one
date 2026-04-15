@@ -1,0 +1,32 @@
+apiVersion: v2
+name: kubernetes-master-helm-tool
+description: A comprehensive, production-ready Kubernetes master tool covering all essential K8s concepts for plug-and-play deployments
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+
+keywords:
+  - kubernetes
+  - deployment
+  - microservices
+  - enterprise
+  - production
+  - workloads
+  - networking
+  - storage
+  - security
+  - monitoring
+  - autoscaling
+  - cloud-native
+
+home: https://github.com/kubernetes-master-helm-tool
+sources:
+  - https://github.com/kubernetes-master-helm-tool
+
+maintainers:
+  - name: Kubernetes Master Tool Team
+    email: maintainers@k8s-master-tool.io
+
+annotations:
+  category: Infrastructure
+  licenses: Apache-2.0

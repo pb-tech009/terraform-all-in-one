@@ -1,0 +1,17 @@
+{{- if .Values.advanced.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "k8s-master-tool.fullname" . }}
+  labels:
+    {{- include "k8s-master-tool.labels" . | nindent 4 }}
+spec:
+  {{- if .Values.advanced.podDisruptionBudget.maxUnavailable }}
+  maxUnavailable: {{ .Values.advanced.podDisruptionBudget.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ .Values.advanced.podDisruptionBudget.minAvailable | default 1 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "k8s-master-tool.selectorLabels" . | nindent 6 }}
+{{- end }}

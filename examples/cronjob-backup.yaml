@@ -1,0 +1,191 @@
+# CronJob Backup Example
+# Scheduled database backup job
+
+app:
+  name: database-backup
+  image:
+    repository: postgres
+    tag: "13"
+
+workload:
+  type: cronjob
+  
+  cronjob:
+    schedule: "0 2 * * *"  # Daily at 2 AM
+    concurrencyPolicy: Forbid  # Don't allow overlapping backups
+    successfulJobsHistoryLimit: 7  # Keep 7 successful backups
+    failedJobsHistoryLimit: 3      # Keep 3 failed attempts
+    startingDeadlineSeconds: 300   # 5 minutes deadline
+  
+  job:
+    completions: 1
+    parallelism: 1
+    backoffLimit: 3
+    activeDeadlineSeconds: 1800  # 30 minutes timeout
+    ttlSecondsAfterFinished: 86400  # Clean up after 24 hours
+  
+  podTemplate:
+    containers:
+      - name: main
+        command:
+          - /bin/bash
+          - -c
+          - |
+            set -e
+            echo "Starting database backup at $(date)"
+            
+            # Create backup filename with timestamp
+            BACKUP_FILE="backup_$(date +%Y%m%d_%H%M%S).sql"
+            
+            # Perform database backup
+            pg_dump -h $DB_HOST -U $DB_USER -d $DB_NAME > /backups/$BACKUP_FILE
+            
+            # Compress the backup
+            gzip /backups/$BACKUP_FILE
+            
+            # Upload to S3 (if configured)
+            if [ ! -z "$S3_BUCKET" ]; then
+              aws s3 cp /backups/$BACKUP_FILE.gz s3://$S3_BUCKET/database-backups/
+            fi
+            
+            # Clean up old local backups (keep last 3)
+            cd /backups
+            ls -t *.gz | tail -n +4 | xargs -r rm
+            
+            echo "Backup completed successfully at $(date)"
+        
+        env:
+          - name: DB_HOST
+            value: "postgres-service"
+          - name: DB_NAME
+            value: "myapp"
+          - name: DB_USER
+            valueFrom:
+              secretKeyRef:
+                name: postgres-credentials
+                key: username
+          - name: PGPASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: postgres-credentials
+                key: password
+          - name: S3_BUCKET
+            valueFrom:
+              configMapKeyRef:
+                name: backup-config
+                key: s3_bucket
+          - name: AWS_DEFAULT_REGION
+            value: "us-west-2"
+        
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+        
+        volumeMounts:
+          - name: backup-storage
+            mountPath: /backups
+    
+    volumes:
+      - name: backup-storage
+        persistentVolumeClaim:
+          claimName: backup-pvc
+
+storage:
+  persistence:
+    enabled: true
+    storageClass: gp3
+    accessModes:
+      - ReadWriteOnce
+    size: 50Gi
+  
+  configMaps:
+    - name: backup-config
+      data:
+        s3_bucket: "my-company-database-backups"
+        retention_days: "30"
+        backup_schedule: "daily"
+  
+  secrets:
+    - name: postgres-credentials
+      type: Opaque
+      data:
+        username: cG9zdGdyZXM=  # postgres (base64)
+        password: c3VwZXJzZWNyZXRwYXNzd29yZA==  # supersecretpassword (base64)
+    - name: aws-credentials
+      type: Opaque
+      data:
+        access_key_id: eW91ci1hY2Nlc3Mta2V5  # base64 encoded 'your-access-key'
+        secret_access_key: eW91ci1zZWNyZXQta2V5  # base64 encoded 'your-secret-key'
+
+security:
+  serviceAccount:
+    create: true
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/backup-service-role
+  
+  rbac:
+    create: true
+    rules:
+      - apiGroups: [""]
+        resources: ["pods", "configmaps", "secrets"]
+        verbs: ["get", "list"]
+      - apiGroups: ["batch"]
+        resources: ["jobs", "cronjobs"]
+        verbs: ["get", "list", "watch"]
+  
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+  
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 999
+
+monitoring:
+  prometheus:
+    enabled: true
+    prometheusRule:
+      enabled: true
+      rules:
+        - alert: BackupJobFailed
+          expr: kube_job_status_failed{job_name=~".*backup.*"} > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: Database backup failed
+            description: "Backup job {{ $labels.job_name }} has failed"
+        - alert: BackupJobMissing
+          expr: time() - kube_cronjob_status_last_schedule_time{cronjob=~".*backup.*"} > 90000  # 25 hours
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Backup job hasn't run
+            description: "Backup job {{ $labels.cronjob }} hasn't run in over 25 hours"
+  
+  logging:
+    enabled: true
+    level: info
+    format: json
+
+cloudProvider:
+  aws:
+    # Use regular instances for backup jobs (reliability over cost)
+    spotInstances:
+      enabled: false
+
+debugging:
+  enabled: false
+  verboseLogging: false
